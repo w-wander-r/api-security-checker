@@ -74,6 +74,7 @@ def parse(doc: dict) -> list[Endpoint]:
             content = op.get("requestBody", {}).get("content", {}).get("application/json")
             if content:
                 body = content.get("example") or sample(content.get("schema", {}))
-            secured = bool(op.get("security", doc.get("security")))
+            security = op.get("security", doc.get("security")) or []
+            secured = bool(security) and all(security)
             out.append(Endpoint(method.upper(), path, params, body, secured))
     return out
