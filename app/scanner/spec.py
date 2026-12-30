@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 import yaml
 
-DISCOVERY = ["/openapi.json", "/swagger.json", "/v3/api-docs", "/api-docs", "/openapi.yaml", "api/docs"]
+DISCOVERY = ["/openapi.json", "/swagger.json", "/v1/api-docs", "/api-docs", "/openapi.yaml", "/api/docs"]
 
 @dataclass
 class Endpoint:
@@ -18,22 +18,22 @@ def load(text: str) -> dict:
         raise ValueError("Not an OpenAPI/Swagger document")
     return doc
 
-def resolve(doc: dict, node, depth=0):
-    if depth > 8:
-        return {}
+def resolve(doc: dict, node, seen=frozenset()):
+    """Inlines local $refs. Only refs count toward the limit, not plain nesting."""
     if isinstance(node, list):
-        return [resolve(doc, n, depth + 1) for n in node]
+        return [resolve(doc, n, seen) for n in node]
     if not isinstance(node, dict):
         return node
     ref = node.get("$ref")
     if ref:
-        if not ref.startswith("#/"):
-            return {}  # remote refs ignored on purpose (SSRF)
+        # remote refs ignored on purpose (SSRF); a repeated ref is a cycle
+        if not ref.startswith("#/") or ref in seen or len(seen) >= 8:
+            return {}
         target = doc
         for part in ref[2:].split("/"):
             target = target.get(part.replace("~1", "/").replace("~0", "~"), {})
-        return resolve(doc, target, depth + 1)
-    return {k: resolve(doc, v, depth + 1) for k, v in node.items()}
+        return resolve(doc, target, seen | {ref})
+    return {k: resolve(doc, v, seen) for k, v in node.items()}
 
 def sample(schema: dict):
     for key in ("example", "default"):
